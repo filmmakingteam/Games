@@ -80,7 +80,10 @@ function startGame(room) {
   const activePlayers = room.players.filter(p => p.connected);
   const h = room.settings.handSize;
   if (activePlayers.length < 2) throw new Error("At least 2 connected players are needed to start.");
-  const decks = requiredDecks(activePlayers.length, h);
+  const selection = String(room.settings.deckSelection ?? "auto");
+  const decks = selection === "auto" ? requiredDecks(activePlayers.length, h) : Number(selection);
+  if (!Number.isInteger(decks) || decks < 1 || decks > 6) throw new Error("Choose Automatic or between 1 and 6 decks.");
+  if (52 * decks < activePlayers.length * h + 1) throw new Error(`Not enough cards: ${decks} deck(s) cannot deal ${h} cards to ${activePlayers.length} players. Select at least ${Math.ceil((activePlayers.length * h + 1) / 52)} deck(s), or choose Automatic.`);
   room.settings.deckCount = decks;
   const cards = makeDeck(decks);
   room.players.forEach(p => { p.hand = []; p.melds = []; });
@@ -163,14 +166,14 @@ function maybeWin(room, player) {
   return false;
 }
 io.on("connection", socket => {
-  socket.on("createRoom", ({ name, handSize, playerToken }) => {
+  socket.on("createRoom", ({ name, handSize, deckSelection, playerToken }) => {
     try {
       name = String(name || "Player").trim().slice(0, 20) || "Player";
       handSize = Math.max(3, Math.min(20, Number(handSize) || 7));
       const code = crypto.randomBytes(3).toString("hex").toUpperCase();
       const room = {
         code, hostId: socket.id, status: "lobby",
-        settings: { handSize, maxPlayers: 10, decks: null, jokers: false },
+        settings: { handSize, maxPlayers: 10, decks: null, deckSelection: ["auto","1","2","3","4","5","6"].includes(String(deckSelection)) ? String(deckSelection) : "auto", jokers: false },
         players: [{ id: socket.id, token: String(playerToken || crypto.randomBytes(24).toString("hex")), name, hand: [], melds: [], connected: true }],
         stock: [], discard: [], currentTurn: 0, winnerId: null, message: "Waiting for players.",
         drawn: null, roundPlayerIds: [], gameNumber: 0, scoreHistory: [], lastStarterId: null
@@ -228,6 +231,17 @@ io.on("connection", socket => {
       if (socket.id !== room.hostId) throw new Error("Only the host can change settings.");
       if (room.status !== "lobby") throw new Error("Settings cannot be changed during a game.");
       room.settings.handSize = Math.max(3, Math.min(20, Number(handSize) || 7));
+      emitRoom(room);
+    } catch(e) { errorTo(socket, e.message); }
+  });
+  socket.on("setDeckSelection", ({ deckSelection }) => {
+    try {
+      const room = getRoom(socket);
+      if (socket.id !== room.hostId) throw new Error("Only the host can change settings.");
+      if (room.status !== "lobby") throw new Error("Settings cannot be changed during a game.");
+      const choice = String(deckSelection ?? "auto");
+      if (!["auto","1","2","3","4","5","6"].includes(choice)) throw new Error("Invalid deck selection.");
+      room.settings.deckSelection = choice;
       emitRoom(room);
     } catch(e) { errorTo(socket, e.message); }
   });
