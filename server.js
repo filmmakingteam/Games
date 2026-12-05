@@ -46,11 +46,27 @@ function requiredDecks(players, handSize) {
   // Leave at least 11 cards for a stock pile and the opening discard.
   return Math.max(1, Math.ceil((players * handSize + 11) / 52));
 }
+function cardAudit(room) {
+  const hands = room.players.reduce((n, p) => n + p.hand.length, 0);
+  const melds = room.players.reduce((n, p) => n + p.melds.reduce((m, group) => m + group.length, 0), 0);
+  const stock = room.stock.length;
+  const discard = room.discard.length;
+  const accounted = hands + melds + stock + discard;
+  const expected = (room.settings.deckCount || 0) * 52;
+  const ids = [
+    ...room.stock, ...room.discard,
+    ...room.players.flatMap(p => [...p.hand, ...p.melds.flat()])
+  ].map(card => card.id);
+  const unique = new Set(ids).size === ids.length;
+  return { hands, melds, stock, discard, accounted, expected,
+    valid: room.status === "lobby" || (accounted === expected && unique), unique };
+}
+
 function publicState(room, viewerId) {
   return {
     code: room.code, status: room.status, hostId: room.hostId,
     settings: room.settings, currentTurn: room.currentTurn,
-    stockCount: room.stock.length, discardTop: room.discard[room.discard.length - 1] || null,
+    stockCount: room.stock.length, discardCount: room.discard.length, cardAudit: cardAudit(room), discardTop: room.discard[room.discard.length - 1] || null,
     players: room.players.map(p => ({
       id: p.id, name: p.name, isHost: p.id === room.hostId,
       isYou: p.id === viewerId, connected: p.connected,
